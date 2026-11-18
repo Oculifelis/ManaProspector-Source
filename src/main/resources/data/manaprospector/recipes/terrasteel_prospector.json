@@ -1,0 +1,18 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "equipment",
+  "pattern": [
+    "EDS",
+    "TCT",
+    "TPT"
+  ],
+  "key": {
+    "E": { "item": "gtceu:hv_emitter" },
+    "S": { "item": "gtceu:hv_sensor" },
+    "D": { "tag": "forge:gems/mana_diamond" },
+    "T": { "tag": "forge:ingots/terrasteel" },
+    "C": { "tag": "gtceu:circuits/hv" },
+    "P": { "item": "manaprospector:manasteel_prospector" }
+  },
+  "result": { "item": "manaprospector:terrasteel_prospector" }
+}

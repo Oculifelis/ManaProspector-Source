@@ -1,0 +1,18 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "equipment",
+  "pattern": [
+    "EPS",
+    "MCM",
+    "MGM"
+  ],
+  "key": {
+    "E": { "item": "gtceu:lv_emitter" },
+    "S": { "item": "gtceu:lv_sensor" },
+    "P": { "item": "botania:mana_pearl" },
+    "M": { "tag": "forge:ingots/manasteel" },
+    "C": { "tag": "gtceu:circuits/lv" },
+    "G": { "item": "minecraft:glass_pane" }
+  },
+  "result": { "item": "manaprospector:manasteel_prospector" }
+}

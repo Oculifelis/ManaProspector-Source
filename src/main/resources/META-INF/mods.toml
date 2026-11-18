@@ -1,0 +1,34 @@
+modLoader="javafml"
+loaderVersion="[47,)"
+license="MIT"
+[[mods]]
+modId="manaprospector"
+version="${file.jarVersion}"
+displayName="Mana Prospector"
+authors="Oculifelis"
+logoFile="icon.png"
+description='''GregTech's ore prospector, built from manasteel and terrasteel and powered by Botania mana.'''
+[[dependencies.manaprospector]]
+modId="forge"
+mandatory=true
+versionRange="[47.4,)"
+ordering="NONE"
+side="BOTH"
+[[dependencies.manaprospector]]
+modId="minecraft"
+mandatory=true
+versionRange="[1.20.1]"
+ordering="NONE"
+side="BOTH"
+[[dependencies.manaprospector]]
+modId="gtceu"
+mandatory=true
+versionRange="[7.5.2,7.6)"
+ordering="AFTER"
+side="BOTH"
+[[dependencies.manaprospector]]
+modId="botania"
+mandatory=true
+versionRange="[1.20.1-450,)"
+ordering="AFTER"
+side="BOTH"

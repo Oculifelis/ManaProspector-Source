@@ -1,0 +1,8 @@
+{
+  "item.manaprospector.manasteel_prospector": "Manasteel Prospector",
+  "item.manaprospector.terrasteel_prospector": "Terrasteel Prospector",
+  "tooltip.manaprospector.area": "Maps a %sx%s chunk area around you",
+  "tooltip.manaprospector.cost": "Uses %s mana per scan",
+  "tooltip.manaprospector.switch": "Sneak and use to switch modes",
+  "message.manaprospector.not_enough_mana": "Not enough mana. A scan needs %s."
+}

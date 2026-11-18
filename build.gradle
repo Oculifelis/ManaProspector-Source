@@ -1,0 +1,86 @@
+plugins {
+    id 'eclipse'
+    id 'idea'
+    id 'net.minecraftforge.gradle' version '6.0.54'
+}
+group = 'dev.oculifelis.manaprospector'
+version = "${mod_version}+1.20.1-forge"
+base.archivesName = 'manaprospector'
+java.toolchain.languageVersion = JavaLanguageVersion.of(17)
+
+sourceSets {
+    gametest {
+        compileClasspath += sourceSets.main.output
+        runtimeClasspath += sourceSets.main.output
+    }
+    // Dev-only client smoke (map screen). Only the client run loads it; it is never part of the jar.
+    smoke {
+        compileClasspath += sourceSets.main.output
+        runtimeClasspath += sourceSets.main.output
+    }
+}
+configurations {
+    gametestImplementation.extendsFrom implementation
+    gametestRuntimeOnly.extendsFrom runtimeOnly
+    smokeImplementation.extendsFrom implementation
+    smokeRuntimeOnly.extendsFrom runtimeOnly
+}
+minecraft {
+    mappings channel: 'official', version: '1.20.1'
+    copyIdeResources = true
+    runs {
+        configureEach {
+            property 'forge.logging.console.level', 'info'
+            property 'mixin.env.remapRefMap', 'true'
+            property 'mixin.env.refMapRemappingFile', "${projectDir}/build/createSrgToMcp/output.srg"
+            jvmArgs '-Xmx4G', '-XX:ActiveProcessorCount=4', '-Djava.awt.headless=true'
+            mods { manaprospector { source sourceSets.main } }
+        }
+        client {
+            workingDirectory project.file('run-client-check')
+            mods { manaprospector_smoke { source sourceSets.smoke } }
+        }
+        gameTestServer {
+            workingDirectory project.file('run-gametest')
+            property 'forge.enabledGameTestNamespaces', 'manaprospector_test'
+            mods { manaprospector_test { source sourceSets.gametest } }
+        }
+    }
+}
+repositories {
+    flatDir { dirs 'libs', 'libs/kubejs' }
+}
+dependencies {
+    minecraft 'net.minecraftforge:forge:1.20.1-47.4.28'
+    implementation fg.deobf('local:gtceu:1.20.1-7.5.3')
+    implementation fg.deobf('local:ldlib-forge:1.20.1-1.0.52')
+    implementation fg.deobf('local:configuration-forge:1.20.1-3.1.0')
+    implementation fg.deobf('local:Botania:1.20.1-451-FORGE')
+    runtimeOnly fg.deobf('local:Patchouli:1.20.1-84.1-FORGE')
+    runtimeOnly fg.deobf('local:curios-forge:5.14.1-1.20.1')
+    // -PwithKubeJS: KubeJS 6 for the one KubeJS check (jars in the gitignored libs/kubejs)
+    if (project.hasProperty('withKubeJS')) {
+        runtimeOnly fg.deobf('local:architectury:9.2.14-forge')
+        runtimeOnly fg.deobf('local:rhino-forge:2001.2.3-build.10')
+        runtimeOnly fg.deobf('local:kubejs-forge:2001.6.5-build.26')
+    }
+}
+// -PwithKubeJS: the GameTest run gets the script that kubejsScriptApplied checks; without it the script is removed.
+tasks.matching { it.name == 'runGameTestServer' }.configureEach {
+    doFirst {
+        def dir = project.file('run-gametest')
+        if (project.hasProperty('withKubeJS')) {
+            project.copy { from 'src/gametest/kubejs'; into new File(dir, 'kubejs') }
+        } else {
+            project.delete(new File(dir, 'kubejs/server_scripts/mptest.js'))
+        }
+    }
+}
+tasks.withType(JavaCompile).configureEach { options.encoding = 'UTF-8' }
+tasks.named('jar', Jar).configure {
+    from([file('LICENSE'), file('NOTICE.md')]) { into 'META-INF' }
+    manifest {
+        attributes(['Implementation-Vendor': 'Oculifelis', 'Implementation-Version': project.version.toString()])
+    }
+    finalizedBy 'reobfJar'
+}

@@ -1,0 +1,8 @@
+modLoader="javafml"
+loaderVersion="[47,)"
+license="MIT"
+[[mods]]
+modId="manaprospector_smoke"
+version="1"
+displayName="Mana Prospector Smoke (dev only)"
+authors="Oculifelis"
