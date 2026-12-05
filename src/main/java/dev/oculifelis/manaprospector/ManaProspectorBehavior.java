@@ -21,7 +21,6 @@ import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.TooltipFlag;
 import net.minecraft.world.level.Level;
-import org.jetbrains.annotations.Nullable;
 import vazkii.botania.api.mana.ManaItemHandler;
 
 /**
@@ -46,8 +45,7 @@ public final class ManaProspectorBehavior implements IItemUIFactory, IAddInforma
     }
 
     public ProspectorMode<?> getMode(ItemStack stack) {
-        var tag = stack.getTag();
-        return tag == null ? modes[0] : modes[Math.floorMod(tag.getInt("Mode"), modes.length)];
+        return modes[Math.floorMod(stack.getOrDefault(ManaProspector.MODE, 0), modes.length)];
     }
 
     /** Map radius as GregTech's widget expects it: the player's chunk plus the configured radius. */
@@ -63,12 +61,10 @@ public final class ManaProspectorBehavior implements IItemUIFactory, IAddInforma
     }
 
     @Override
-    public InteractionResultHolder<ItemStack> use(Item item, Level level, Player player, InteractionHand hand) {
-        ItemStack held = player.getItemInHand(hand);
+    public InteractionResultHolder<ItemStack> use(ItemStack held, Level level, Player player, InteractionHand hand) {
         if (player.isShiftKeyDown() && modes.length > 1) {
             if (!level.isClientSide) {
-                var tag = held.getOrCreateTag();
-                tag.putInt("Mode", (tag.getInt("Mode") + 1) % modes.length);
+                held.update(ManaProspector.MODE, 0, mode -> (mode + 1) % modes.length);
                 player.sendSystemMessage(Component.translatable(getMode(held).unlocalizedName));
             }
             return InteractionResultHolder.success(held);
@@ -79,7 +75,7 @@ public final class ManaProspectorBehavior implements IItemUIFactory, IAddInforma
                     .withStyle(ChatFormatting.RED), true);
             return InteractionResultHolder.fail(held);
         }
-        return IItemUIFactory.super.use(item, level, player, hand);
+        return IItemUIFactory.super.use(held, level, player, hand);
     }
 
     @Override
@@ -99,7 +95,7 @@ public final class ManaProspectorBehavior implements IItemUIFactory, IAddInforma
     }
 
     @Override
-    public void appendHoverText(ItemStack stack, @Nullable Level level, List<Component> tooltip, TooltipFlag flag) {
+    public void appendHoverText(ItemStack stack, Item.TooltipContext context, List<Component> tooltip, TooltipFlag flag) {
         int size = tier.radius() * 2 + 1;
         tooltip.add(Component.translatable("tooltip.manaprospector.area", size, size).withStyle(ChatFormatting.GRAY));
         tooltip.add(Component.translatable("tooltip.manaprospector.cost", tier.manaPerScan()).withStyle(ChatFormatting.AQUA));

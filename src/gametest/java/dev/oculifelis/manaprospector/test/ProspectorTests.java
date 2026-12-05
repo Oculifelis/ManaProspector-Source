@@ -16,13 +16,11 @@ import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.level.GameType;
-import net.minecraftforge.common.util.FakePlayerFactory;
-import net.minecraftforge.fml.ModList;
-import net.minecraftforge.fml.common.Mod;
-import net.minecraftforge.gametest.GameTestHolder;
-import net.minecraftforge.gametest.PrefixGameTestTemplate;
-import net.minecraftforge.registries.ForgeRegistries;
-import vazkii.botania.api.BotaniaForgeCapabilities;
+import net.neoforged.neoforge.common.util.FakePlayerFactory;
+import net.neoforged.fml.common.Mod;
+import net.neoforged.neoforge.gametest.GameTestHolder;
+import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
+import net.minecraft.core.registries.BuiltInRegistries;
 import vazkii.botania.api.mana.ManaItem;
 
 @Mod("manaprospector_test")
@@ -35,14 +33,14 @@ public final class ProspectorTests {
     }
 
     private static ItemStack tablet(int mana) {
-        Item tablet = ForgeRegistries.ITEMS.getValue(new ResourceLocation("botania", "mana_tablet"));
+        Item tablet = BuiltInRegistries.ITEM.get(ResourceLocation.fromNamespaceAndPath("botania", "mana_tablet"));
         ItemStack stack = new ItemStack(tablet);
         if (mana > 0) manaOf(stack).addMana(mana);
         return stack;
     }
 
     private static ManaItem manaOf(ItemStack stack) {
-        return stack.getCapability(BotaniaForgeCapabilities.MANA_ITEM).orElseThrow(IllegalStateException::new);
+        return java.util.Objects.requireNonNull(ManaItem.LOOKUP.find(stack), "Not a mana item");
     }
 
     private static ServerPlayer survivalPlayer(GameTestHelper helper) {
@@ -55,7 +53,7 @@ public final class ProspectorTests {
     @GameTest(template = "empty")
     public static void bothItemsRegister(GameTestHelper helper) {
         for (String path : new String[]{"manasteel_prospector", "terrasteel_prospector"}) {
-            Item item = ForgeRegistries.ITEMS.getValue(ManaProspector.id(path));
+            Item item = BuiltInRegistries.ITEM.get(ManaProspector.id(path));
             helper.assertTrue(item != null && item != Items.AIR, "Missing item " + path);
             helper.assertTrue(item instanceof ComponentItem, "Not a GregTech component item " + path);
             helper.assertTrue(new ItemStack(item).getMaxStackSize() == 1, "Stacks above 1 " + path);
@@ -131,9 +129,10 @@ public final class ProspectorTests {
     public static void recipesResolve(GameTestHelper helper) {
         var level = helper.getLevel();
         for (var item : new Item[]{ManaProspector.MANASTEEL_PROSPECTOR.get(), ManaProspector.TERRASTEEL_PROSPECTOR.get()}) {
-            var id = ForgeRegistries.ITEMS.getKey(item);
-            var recipe = level.getRecipeManager().byKey(id).orElse(null);
-            helper.assertTrue(recipe != null, "No recipe " + id);
+            var id = BuiltInRegistries.ITEM.getKey(item);
+            var holder = level.getRecipeManager().byKey(id).orElse(null);
+            helper.assertTrue(holder != null, "No recipe " + id);
+            var recipe = holder.value();
             helper.assertTrue(recipe.getResultItem(level.registryAccess()).is(item), "Wrong result " + id);
             recipe.getIngredients().stream().filter(i -> !i.isEmpty()).forEach(i ->
                     helper.assertTrue(i.getItems().length > 0, "Unavailable ingredient in " + id));
@@ -145,29 +144,29 @@ public final class ProspectorTests {
     /** Checks what src/gametest/kubejs/server_scripts/mptest.js changed. Passes with a log line when KubeJS is absent. */
     @GameTest(template = "empty")
     public static void kubejsScriptApplied(GameTestHelper helper) {
-        if (!ModList.get().isLoaded("kubejs")) {
+        if (!net.neoforged.fml.ModList.get().isLoaded("kubejs")) {
             org.slf4j.LoggerFactory.getLogger("manaprospector_test").info("KUBEJS SKIP: kubejs not loaded");
             helper.succeed();
             return;
         }
         var level = helper.getLevel();
         var recipes = level.getRecipeManager();
-        var recipe = recipes.byKey(ManaProspector.id("manasteel_prospector")).orElse(null);
-        helper.assertTrue(recipe != null, "manasteel_prospector recipe missing");
+        var holder = recipes.byKey(ManaProspector.id("manasteel_prospector")).orElse(null);
+        helper.assertTrue(holder != null, "manasteel_prospector recipe missing");
         boolean tinted = false, pane = false;
-        for (var in : recipe.getIngredients()) {
+        for (var in : holder.value().getIngredients()) {
             for (ItemStack s : in.getItems()) {
                 tinted |= s.is(Items.TINTED_GLASS);
                 pane |= s.is(Items.GLASS_PANE);
             }
         }
         helper.assertTrue(tinted && !pane, "replaceInput not applied (tinted glass " + tinted + ", glass pane " + pane + ")");
-        var added = recipes.byKey(new ResourceLocation("kubejs", "mptest_terrasteel_to_diamond")).orElse(null);
+        var added = recipes.byKey(ResourceLocation.fromNamespaceAndPath("kubejs", "mptest_terrasteel_to_diamond")).orElse(null);
         helper.assertTrue(added != null, "added shapeless recipe missing");
-        helper.assertTrue(added.getResultItem(level.registryAccess()).is(Items.DIAMOND), "added recipe has the wrong result");
-        helper.assertTrue(added.getIngredients().get(0).test(new ItemStack(ManaProspector.TERRASTEEL_PROSPECTOR.get())),
+        helper.assertTrue(added.value().getResultItem(level.registryAccess()).is(Items.DIAMOND), "added recipe has the wrong result");
+        helper.assertTrue(added.value().getIngredients().get(0).test(new ItemStack(ManaProspector.TERRASTEEL_PROSPECTOR.get())),
                 "added recipe does not take the terrasteel prospector");
-        var tag = net.minecraft.tags.TagKey.create(net.minecraft.core.registries.Registries.ITEM, new ResourceLocation("kubejs_test", "prospectors"));
+        var tag = net.minecraft.tags.TagKey.create(net.minecraft.core.registries.Registries.ITEM, ResourceLocation.fromNamespaceAndPath("kubejs_test", "prospectors"));
         helper.assertTrue(new ItemStack(ManaProspector.TERRASTEEL_PROSPECTOR.get()).is(tag), "tag add not applied");
         helper.assertTrue(!new ItemStack(ManaProspector.MANASTEEL_PROSPECTOR.get()).is(tag), "tag landed on the wrong item");
         org.slf4j.LoggerFactory.getLogger("manaprospector_test").info("KUBEJS PASS: replaceInput, shapeless add and tag add applied");

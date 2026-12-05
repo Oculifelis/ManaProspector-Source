@@ -1,14 +1,34 @@
 plugins {
-    id 'eclipse'
+    id 'java-library'
+    id 'net.neoforged.moddev' version '2.0.148'
     id 'idea'
-    id 'net.minecraftforge.gradle' version '6.0.54'
 }
-group = 'dev.oculifelis.manaprospector'
-version = "${mod_version}+1.20.1-forge"
-base.archivesName = 'manaprospector'
-java.toolchain.languageVersion = JavaLanguageVersion.of(17)
+
+version = "${mod_version}+${minecraft_version}-neoforge"
+group = mod_group_id
+
+base {
+    archivesName = mod_id
+}
+
+java.toolchain.languageVersion = JavaLanguageVersion.of(21)
+
+repositories {
+    mavenCentral()
+}
+
+// GregTech, LDLib, Configuration and Botania are compiled against their release jars in libs/
+// (not committed). Nothing from them ends up in the built jar. At runtime the mods come from each
+// run directory's mods/ folder (tools/set_mods.sh).
+def libJar = { String name ->
+    def f = file("libs/${name}")
+    if (!f.exists()) throw new GradleException("libs/${name} is missing: see tools/set_mods.sh")
+    return f
+}
+def compileLibs = [gtceu_jar, ldlib_jar, configuration_jar, botania_jar]
 
 sourceSets {
+    // Dev-only GameTests: a second mod, manaprospector_test, loaded only in the gameTestServer run.
     gametest {
         compileClasspath += sourceSets.main.output
         runtimeClasspath += sourceSets.main.output
@@ -19,68 +39,101 @@ sourceSets {
         runtimeClasspath += sourceSets.main.output
     }
 }
-configurations {
-    gametestImplementation.extendsFrom implementation
-    gametestRuntimeOnly.extendsFrom runtimeOnly
-    smokeImplementation.extendsFrom implementation
-    smokeRuntimeOnly.extendsFrom runtimeOnly
+
+dependencies {
+    compileLibs.each { compileOnly files(libJar(it)) }
+    compileLibs.each { gametestCompileOnly files(libJar(it)) }
+    compileLibs.each { smokeCompileOnly files(libJar(it)) }
 }
-minecraft {
-    mappings channel: 'official', version: '1.20.1'
-    copyIdeResources = true
+
+neoForge {
+    version = project.neo_version
+    parchment {
+        mappingsVersion = project.parchment_mappings_version
+        minecraftVersion = project.parchment_minecraft_version
+    }
     runs {
-        configureEach {
-            property 'forge.logging.console.level', 'info'
-            property 'mixin.env.remapRefMap', 'true'
-            property 'mixin.env.refMapRemappingFile', "${projectDir}/build/createSrgToMcp/output.srg"
-            jvmArgs '-Xmx4G', '-XX:ActiveProcessorCount=4', '-Djava.awt.headless=true'
-            mods { manaprospector { source sourceSets.main } }
-        }
         client {
-            workingDirectory project.file('run-client-check')
-            mods { manaprospector_smoke { source sourceSets.smoke } }
+            client()
+            gameDirectory = project.file('run/client')
+            // the GameTests also run on the client's integrated server (GTCEu 7.0.2 cannot start the dedicated dev server)
+            systemProperty 'neoforge.enableGameTest', 'true'
+            systemProperty 'neoforge.enabledGameTestNamespaces', 'manaprospector_test'
         }
         gameTestServer {
-            workingDirectory project.file('run-gametest')
-            property 'forge.enabledGameTestNamespaces', 'manaprospector_test'
-            mods { manaprospector_test { source sourceSets.gametest } }
+            type = "gameTestServer"
+            gameDirectory = project.file('run-gametest')
+            jvmArgument '-XX:ActiveProcessorCount=4'
+            systemProperty 'neoforge.enabledGameTestNamespaces', 'manaprospector_test'
+        }
+        configureEach {
+            logLevel = org.slf4j.event.Level.INFO
+            jvmArgument '-Xmx4G'
+        }
+    }
+    mods {
+        "${mod_id}" {
+            sourceSet(sourceSets.main)
+        }
+        manaprospector_test {
+            sourceSet(sourceSets.gametest)
+        }
+        manaprospector_smoke {
+            sourceSet(sourceSets.smoke)
         }
     }
 }
-repositories {
-    flatDir { dirs 'libs', 'libs/kubejs' }
-}
-dependencies {
-    minecraft 'net.minecraftforge:forge:1.20.1-47.4.28'
-    implementation fg.deobf('local:gtceu:1.20.1-7.5.3')
-    implementation fg.deobf('local:ldlib-forge:1.20.1-1.0.52')
-    implementation fg.deobf('local:configuration-forge:1.20.1-3.1.0')
-    implementation fg.deobf('local:Botania:1.20.1-451-FORGE')
-    runtimeOnly fg.deobf('local:Patchouli:1.20.1-84.1-FORGE')
-    runtimeOnly fg.deobf('local:curios-forge:5.14.1-1.20.1')
-    // -PwithKubeJS: KubeJS 6 for the one KubeJS check (jars in the gitignored libs/kubejs)
-    if (project.hasProperty('withKubeJS')) {
-        runtimeOnly fg.deobf('local:architectury:9.2.14-forge')
-        runtimeOnly fg.deobf('local:rhino-forge:2001.2.3-build.10')
-        runtimeOnly fg.deobf('local:kubejs-forge:2001.6.5-build.26')
-    }
-}
-// -PwithKubeJS: the GameTest run gets the script that kubejsScriptApplied checks; without it the script is removed.
-tasks.matching { it.name == 'runGameTestServer' }.configureEach {
+// -PwithKubeJS: the client run (and its integrated-server GameTests) gets KubeJS 2101.7.1 + Rhino + Architectury from the gitignored
+// libs/kubejs and the script that kubejsScriptApplied checks; without the flag both are removed again.
+tasks.matching { it.name == 'runClient' }.configureEach {
     doFirst {
-        def dir = project.file('run-gametest')
+        def dir = project.file('run/client')
+        // 2101.7.1: GTCEu 7.0.2 crashes with 2101.7.2 (it moved bindings.event.ServerEvents)
+        def jars = ['kubejs-neoforge-2101.7.1-build.181.jar', 'rhino-2101.2.7-build.77.jar', 'architectury-13.0.8-neoforge.jar']
         if (project.hasProperty('withKubeJS')) {
+            jars.each { jar -> project.copy { from "libs/kubejs/${jar}"; into new File(dir, 'mods') } }
             project.copy { from 'src/gametest/kubejs'; into new File(dir, 'kubejs') }
         } else {
+            jars.each { jar -> project.delete(new File(dir, "mods/${jar}")) }
             project.delete(new File(dir, 'kubejs/server_scripts/mptest.js'))
         }
     }
 }
-tasks.withType(JavaCompile).configureEach { options.encoding = 'UTF-8' }
+neoForge.addModdingDependenciesTo(sourceSets.gametest)
+neoForge.addModdingDependenciesTo(sourceSets.smoke)
+
+neoForge.runs.client.loadedMods = [neoForge.mods.manaprospector, neoForge.mods.manaprospector_test, neoForge.mods.manaprospector_smoke]
+neoForge.runs.gameTestServer.loadedMods = [neoForge.mods.manaprospector, neoForge.mods.manaprospector_test]
+
+var generateModMetadata = tasks.register("generateModMetadata", ProcessResources) {
+    var replaceProperties = [
+            minecraft_version      : minecraft_version,
+            minecraft_version_range: minecraft_version_range,
+            neo_version            : neo_version,
+            neo_version_range      : neo_version_range,
+            loader_version_range   : loader_version_range,
+            mod_id                 : mod_id,
+            mod_name               : mod_name,
+            mod_license            : mod_license,
+            mod_version            : mod_version,
+            mod_authors            : mod_authors,
+            mod_description        : mod_description,
+    ]
+    inputs.properties replaceProperties
+    expand replaceProperties
+    from "src/main/templates"
+    into "build/modMetadata"
+}
+sourceSets.main.resources.srcDir generateModMetadata
+neoForge.ideSyncTask generateModMetadata
+
+tasks.withType(JavaCompile).configureEach {
+    options.encoding = 'UTF-8'
+}
+
 tasks.named('jar', Jar).configure {
     from([file('LICENSE'), file('NOTICE.md')]) { into 'META-INF' }
     manifest {
         attributes(['Implementation-Vendor': 'Oculifelis', 'Implementation-Version': project.version.toString()])
     }
-    finalizedBy 'reobfJar'
 }

@@ -9,10 +9,10 @@
   "key": {
     "E": { "item": "gtceu:hv_emitter" },
     "S": { "item": "gtceu:hv_sensor" },
-    "D": { "tag": "forge:gems/mana_diamond" },
-    "T": { "tag": "forge:ingots/terrasteel" },
+    "D": { "tag": "c:gems/mana_diamond" },
+    "T": { "tag": "c:ingots/terrasteel" },
     "C": { "tag": "gtceu:circuits/hv" },
     "P": { "item": "manaprospector:manasteel_prospector" }
   },
-  "result": { "item": "manaprospector:terrasteel_prospector" }
+  "result": { "id": "manaprospector:terrasteel_prospector", "count": 1 }
 }

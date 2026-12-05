@@ -1,17 +1,17 @@
 package dev.oculifelis.manaprospector;
 
-import net.minecraftforge.common.ForgeConfigSpec;
+import net.neoforged.neoforge.common.ModConfigSpec;
 
 /** Server config, synced to clients so the map size matches on both sides. */
 public final class ProspectorConfig {
-    public static final ForgeConfigSpec SPEC;
-    public static final ForgeConfigSpec.IntValue MANASTEEL_RADIUS;
-    public static final ForgeConfigSpec.IntValue MANASTEEL_COST;
-    public static final ForgeConfigSpec.IntValue TERRASTEEL_RADIUS;
-    public static final ForgeConfigSpec.IntValue TERRASTEEL_COST;
+    public static final ModConfigSpec SPEC;
+    public static final ModConfigSpec.IntValue MANASTEEL_RADIUS;
+    public static final ModConfigSpec.IntValue MANASTEEL_COST;
+    public static final ModConfigSpec.IntValue TERRASTEEL_RADIUS;
+    public static final ModConfigSpec.IntValue TERRASTEEL_COST;
 
     static {
-        ForgeConfigSpec.Builder b = new ForgeConfigSpec.Builder();
+        ModConfigSpec.Builder b = new ModConfigSpec.Builder();
         b.push("manasteel");
         MANASTEEL_RADIUS = b.comment("Chunks scanned out from the player's chunk. 2 matches GregTech's LV prospector (a 5x5 chunk map).")
                 .defineInRange("radius", 2, 1, 8);
@@ -29,7 +29,7 @@ public final class ProspectorConfig {
 
     private ProspectorConfig() {}
 
-    static int get(ForgeConfigSpec.IntValue value) {
+    static int get(ModConfigSpec.IntValue value) {
         return SPEC.isLoaded() ? value.get() : value.getDefault();
     }
 }

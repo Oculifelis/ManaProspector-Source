@@ -10,9 +10,9 @@
     "E": { "item": "gtceu:lv_emitter" },
     "S": { "item": "gtceu:lv_sensor" },
     "P": { "item": "botania:mana_pearl" },
-    "M": { "tag": "forge:ingots/manasteel" },
+    "M": { "tag": "c:ingots/manasteel" },
     "C": { "tag": "gtceu:circuits/lv" },
     "G": { "item": "minecraft:glass_pane" }
   },
-  "result": { "item": "manaprospector:manasteel_prospector" }
+  "result": { "id": "manaprospector:manasteel_prospector", "count": 1 }
 }

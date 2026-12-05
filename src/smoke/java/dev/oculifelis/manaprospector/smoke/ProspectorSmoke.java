@@ -5,14 +5,27 @@ import com.gregtechceu.gtceu.api.gui.widget.ProspectingMapWidget;
 import com.lowdragmc.lowdraglib.gui.modular.ModularUIGuiContainer;
 import com.lowdragmc.lowdraglib.gui.widget.Widget;
 import com.mojang.logging.LogUtils;
+import com.gregtechceu.gtceu.api.item.ComponentItem;
+import com.gregtechceu.gtceu.api.worldgen.bedrockfluid.BedrockFluidDefinition;
+import com.gregtechceu.gtceu.api.worldgen.bedrockfluid.BedrockFluidVeinSavedData;
+import com.gregtechceu.gtceu.api.worldgen.bedrockfluid.FluidVeinWorldEntry;
+import com.gregtechceu.gtceu.data.worldgen.GTBedrockFluids;
 import dev.oculifelis.manaprospector.ManaProspector;
+import dev.oculifelis.manaprospector.ManaProspectorBehavior;
+import net.minecraft.core.Holder;
+import net.minecraft.core.HolderLookup;
+import net.minecraft.core.Registry;
+import net.minecraft.network.chat.Component;
+import net.minecraft.resources.ResourceKey;
+import net.minecraft.server.MinecraftServer;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.world.level.ChunkPos;
 import dev.oculifelis.manaprospector.ProspectorTier;
 import java.io.File;
 import java.io.FileReader;
 import java.io.Reader;
 import java.lang.reflect.Field;
 import java.util.ArrayList;
-import net.minecraft.network.chat.Component;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import net.minecraft.locale.Language;
@@ -39,16 +52,15 @@ import net.minecraft.world.level.levelgen.WorldOptions;
 import net.minecraft.world.level.levelgen.presets.WorldPresets;
 import net.minecraft.world.level.storage.LevelStorageSource;
 import net.minecraft.core.registries.Registries;
-import net.minecraftforge.client.event.ClientChatReceivedEvent;
-import net.minecraftforge.common.MinecraftForge;
-import net.minecraftforge.event.TickEvent;
-import net.minecraftforge.eventbus.api.EventPriority;
-import net.minecraftforge.fml.common.Mod;
-import net.minecraftforge.fml.loading.FMLEnvironment;
-import net.minecraftforge.fml.loading.FMLPaths;
-import net.minecraftforge.registries.ForgeRegistries;
+import net.minecraft.core.registries.BuiltInRegistries;
+import net.neoforged.bus.api.EventPriority;
+import net.neoforged.fml.common.Mod;
+import net.neoforged.fml.loading.FMLEnvironment;
+import net.neoforged.fml.loading.FMLPaths;
+import net.neoforged.neoforge.client.event.ClientChatReceivedEvent;
+import net.neoforged.neoforge.client.event.ClientTickEvent;
+import net.neoforged.neoforge.common.NeoForge;
 import org.slf4j.Logger;
-import vazkii.botania.api.BotaniaForgeCapabilities;
 import vazkii.botania.api.mana.ManaItem;
 
 /**
@@ -62,12 +74,26 @@ public final class ProspectorSmoke {
     private static final Logger LOG = LogUtils.getLogger();
     private static final String WORLD = "manasmoke";
 
-    private record Case(String name, String item, int mode, int tabletMana, boolean creative, boolean expectOpen, ProspectorTier tier) {}
+    /** NONE: plain use. FORCE_FLUIDS: fill the chunks around the player with four non-oil bedrock fluid veins first.
+     *  SWITCH: sneak and use twice, the mode must cycle and the mode name must show in chat. */
+    private enum Extra { NONE, FORCE_FLUIDS, SWITCH }
+
+    private record Case(String name, String item, int mode, int tabletMana, boolean creative, boolean expectOpen, ProspectorTier tier, Extra extra) {
+        Case(String name, String item, int mode, int tabletMana, boolean creative, boolean expectOpen, ProspectorTier tier) {
+            this(name, item, mode, tabletMana, creative, expectOpen, tier, Extra.NONE);
+        }
+    }
+
+    /** Forced veins, one per quadrant around the player: north-west, north-east, south-west, south-east. */
+    private static final List<ResourceKey<BedrockFluidDefinition>> FORCED = List.of(
+            GTBedrockFluids.NATURAL_GAS, GTBedrockFluids.SALT_WATER, GTBedrockFluids.HEAVY_OIL, GTBedrockFluids.LAVA);
 
     private static final List<Case> CASES = List.of(
             new Case("manasteel_ore", "manasteel_prospector", 0, 100_000, false, true, ProspectorTier.MANASTEEL),
             new Case("terrasteel_ore", "terrasteel_prospector", 0, 100_000, false, true, ProspectorTier.TERRASTEEL),
             new Case("terrasteel_fluid", "terrasteel_prospector", 1, 100_000, false, true, ProspectorTier.TERRASTEEL),
+            new Case("terrasteel_fluid_colours", "terrasteel_prospector", 1, 100_000, false, true, ProspectorTier.TERRASTEEL, Extra.FORCE_FLUIDS),
+            new Case("terrasteel_switch", "terrasteel_prospector", 0, 100_000, false, false, ProspectorTier.TERRASTEEL, Extra.SWITCH),
             new Case("manasteel_nomana", "manasteel_prospector", 0, 0, false, false, ProspectorTier.MANASTEEL),
             new Case("terrasteel_nomana", "terrasteel_prospector", 0, 0, false, false, ProspectorTier.TERRASTEEL),
             new Case("manasteel_lowmana", "manasteel_prospector", 0, 1_999, false, false, ProspectorTier.MANASTEEL),
@@ -79,7 +105,8 @@ public final class ProspectorSmoke {
     private static int idle;
     private static long startedAt;
 
-    private enum Phase { JOIN, PREP, EQUIP, OPENED, SCAN, SHOT, READ, CLOSE, NEXT }
+    private enum Phase { JOIN, PREP, EQUIP, OPENED, SCAN, SHOT, READ, CLOSE, NEXT, GAMETEST }
+    private static final int GAMETESTS = 6;
 
     private static Phase phase = Phase.JOIN;
     private static int caseIndex = -1;
@@ -90,6 +117,8 @@ public final class ProspectorSmoke {
     private static volatile boolean serverDone;
     private static volatile int manaBefore;
     private static volatile int manaAfter;
+    private static volatile int modeAfter;
+    private static int switchStep;
     private static final List<String> messages = new ArrayList<>();
     private static final List<Component> allMessages = new ArrayList<>();
 
@@ -111,8 +140,8 @@ public final class ProspectorSmoke {
         }
         if (!armed && !FMLPaths.GAMEDIR.get().resolve("manasmoke.properties").toFile().isFile()) return;
         LOG.info("MANASMOKE armed");
-        MinecraftForge.EVENT_BUS.addListener(ProspectorSmoke::tick);
-        MinecraftForge.EVENT_BUS.addListener(EventPriority.NORMAL, false, ClientChatReceivedEvent.System.class, e -> {
+        NeoForge.EVENT_BUS.addListener(ProspectorSmoke::tick);
+        NeoForge.EVENT_BUS.addListener(EventPriority.NORMAL, false, ClientChatReceivedEvent.System.class, e -> {
             String text = e.getMessage().getString();
             messages.add(text);
             allMessages.add(e.getMessage());
@@ -120,8 +149,8 @@ public final class ProspectorSmoke {
         });
     }
 
-    private static void tick(TickEvent.ClientTickEvent e) {
-        if (e.phase != TickEvent.Phase.END || finished) return;
+    private static void tick(ClientTickEvent.Post e) {
+        if (finished) return;
         Minecraft mc = Minecraft.getInstance();
         mc.mouseHandler.releaseMouse();
         try {
@@ -148,7 +177,7 @@ public final class ProspectorSmoke {
                 mc.setScreen(new TitleScreen());
                 idle = 0;
             }
-            if (!creating && mc.screen instanceof TitleScreen && mc.getOverlay() == null) {
+            if (!creating && mc.screen instanceof TitleScreen title && mc.getOverlay() == null) {
                 creating = true;
                 startedAt = System.nanoTime();
                 mc.options.pauseOnLostFocus = false;
@@ -160,7 +189,7 @@ public final class ProspectorSmoke {
                 LevelSettings s = new LevelSettings(WORLD, GameType.CREATIVE, false, Difficulty.PEACEFUL, true, new GameRules(), WorldDataConfiguration.DEFAULT);
                 LOG.info("MANASMOKE creating normal world {}", WORLD);
                 mc.createWorldOpenFlows().createFreshLevel(WORLD, s, new WorldOptions(20261113L, false, false),
-                        ra -> ra.registryOrThrow(Registries.WORLD_PRESET).getHolderOrThrow(WorldPresets.NORMAL).value().createWorldDimensions());
+                        ra -> ra.registryOrThrow(Registries.WORLD_PRESET).getHolderOrThrow(WorldPresets.NORMAL).value().createWorldDimensions(), title);
             }
             return;
         }
@@ -180,17 +209,31 @@ public final class ProspectorSmoke {
                 }
             }
             case NEXT -> next();
+            case GAMETEST -> gametest(mc);
             case PREP -> prep(mc);
             case EQUIP -> {
                 if (!serverDone) return;
                 Case c = CASES.get(caseIndex);
-                Item item = ForgeRegistries.ITEMS.getValue(ManaProspector.id(c.item()));
+                Item item = BuiltInRegistries.ITEM.get(ManaProspector.id(c.item()));
                 if (mc.player.getMainHandItem().getItem() != item) {
                     if (++wait > 200) {
                         fail(c.name() + " client never received the prospector in the main hand");
                         phase = Phase.NEXT;
                     }
                     return;
+                }
+                if (c.extra() == Extra.SWITCH) {
+                    // hold sneak the way a player does; the server learns it from the client's shift-key packet
+                    mc.options.keyShift.setDown(true);
+                    if (!mc.player.isShiftKeyDown()) {
+                        if (++wait > 200) {
+                            fail(c.name() + " player never started sneaking");
+                            mc.options.keyShift.setDown(false);
+                            phase = Phase.NEXT;
+                        }
+                        return;
+                    }
+                    if (++sinceOpen < 10) return;
                 }
                 if (++wait < 10) return;
                 messages.clear();
@@ -202,11 +245,19 @@ public final class ProspectorSmoke {
                 sinceOpen = 0;
                 stable = 0;
                 lastCount = -1;
+                switchStep = 0;
+                serverDone = false;
             }
             case OPENED -> {
                 Case c = CASES.get(caseIndex);
+                if (c.extra() == Extra.SWITCH) {
+                    switchCase(mc, c);
+                    return;
+                }
                 if (!c.expectOpen()) {
-                    if (++wait < 80) return;
+                    // shoot while the action-bar message is still on screen, judge a little later
+                    if (++wait == 25) shot(mc, "manasmoke_" + c.name() + ".png");
+                    if (wait < 80) return;
                     String cls = mc.screen == null ? "none" : mc.screen.getClass().getName();
                     LOG.info("MANASMOKE [{}] screen after use: {}; messages: {}", c.name(), cls, messages);
                     if (mc.screen == null && messages.stream().anyMatch(m -> m.toLowerCase().contains("mana"))) {
@@ -214,7 +265,6 @@ public final class ProspectorSmoke {
                     } else {
                         fail(c.name() + " expected no map and a mana message, got screen " + cls + " messages " + messages);
                     }
-                    shot(mc, "manasmoke_" + c.name() + ".png");
                     phase = Phase.READ;
                     wait = 0;
                     serverDone = false;
@@ -285,15 +335,110 @@ public final class ProspectorSmoke {
         }
     }
 
+    /** Sneak-use cycles the mode: check the stored mode, the chat message and that no map opened, twice. */
+    private static void switchCase(Minecraft mc, Case c) {
+        mc.options.keyShift.setDown(true);
+        wait++;
+        if (wait == 20) shot(mc, "manasmoke_" + c.name() + (switchStep == 0 ? "" : "_2") + ".png");
+        if (wait == 30) readMode(mc);
+        if (wait < 30 || !serverDone) {
+            if (wait > 200) {
+                fail(c.name() + " server never answered the mode read");
+                mc.options.keyShift.setDown(false);
+                phase = Phase.CLOSE;
+                wait = 0;
+            }
+            return;
+        }
+        Item item = BuiltInRegistries.ITEM.get(ManaProspector.id(c.item()));
+        ManaProspectorBehavior behavior = ((ComponentItem) item).getComponents().stream().filter(ManaProspectorBehavior.class::isInstance)
+                .map(ManaProspectorBehavior.class::cast).findFirst().orElseThrow();
+        int n = behavior.modes().size();
+        int expected = (c.mode() + switchStep + 1) % n;
+        String name = Component.translatable(behavior.modes().get(expected).unlocalizedName).getString();
+        String cls = mc.screen == null ? "none" : mc.screen.getClass().getName();
+        LOG.info("MANASMOKE [{}] switch {}: stored mode {} (expected {} of {}), screen {}, messages {}", c.name(), switchStep + 1,
+                modeAfter, expected, n, cls, messages);
+        if (modeAfter == expected && mc.screen == null && messages.stream().anyMatch(m -> m.contains(name))) {
+            pass(c.name() + " switch " + (switchStep + 1) + " moved to mode " + expected + " and showed '" + name + "'");
+        } else {
+            fail(c.name() + " switch " + (switchStep + 1) + " expected mode " + expected + " and message '" + name + "', got mode "
+                    + modeAfter + " screen " + cls + " messages " + messages);
+        }
+        if (++switchStep < 2) {
+            messages.clear();
+            serverDone = false;
+            wait = 0;
+            mc.gameMode.useItem(mc.player, InteractionHand.MAIN_HAND);
+            return;
+        }
+        mc.options.keyShift.setDown(false);
+        phase = Phase.READ;
+        wait = 0;
+        serverDone = false;
+        readMana(mc);
+    }
+
+    private static void readMode(Minecraft mc) {
+        var server = mc.getSingleplayerServer();
+        server.execute(() -> {
+            ServerPlayer sp = server.getPlayerList().getPlayers().get(0);
+            modeAfter = sp.getInventory().getItem(0).getOrDefault(ManaProspector.MODE, 0);
+            serverDone = true;
+        });
+    }
+
+    /** Puts one forced bedrock fluid vein in every chunk around the player, a different fluid per quadrant. */
+    private static void forceFluids(MinecraftServer server, ServerPlayer sp) {
+        ServerLevel level = sp.serverLevel();
+        BedrockFluidVeinSavedData data = BedrockFluidVeinSavedData.getOrCreate(level);
+        ResourceKey<Registry<BedrockFluidDefinition>> regKey = ResourceKey.createRegistryKey(FORCED.get(0).registry());
+        HolderLookup.RegistryLookup<BedrockFluidDefinition> lookup = server.registryAccess().lookupOrThrow(regKey);
+        ChunkPos at = sp.chunkPosition();
+        int r = ProspectorTier.TERRASTEEL.radius() + 2;
+        for (int dx = -r; dx <= r; dx++) {
+            for (int dz = -r; dz <= r; dz++) {
+                Holder<BedrockFluidDefinition> def = lookup.getOrThrow(FORCED.get((dx < 0 ? 0 : 1) + (dz < 0 ? 0 : 2)));
+                data.veinFluids.put(new ChunkPos(at.x + dx, at.z + dz),
+                        new FluidVeinWorldEntry(def, 150, BedrockFluidVeinSavedData.MAXIMUM_VEIN_OPERATIONS));
+            }
+        }
+        data.setDirty();
+        LOG.info("MANASMOKE forced fluid veins {} around chunk {}", FORCED.stream().map(k -> k.location().toString()).toList(), at);
+    }
+
     private static void next() {
         caseIndex++;
         wait = 0;
         if (caseIndex >= CASES.size()) {
-            phase = Phase.JOIN;
-            finishUp();
+            phase = Phase.GAMETEST;
             return;
         }
         phase = Phase.PREP;
+    }
+
+    /** Runs every manaprospector_test GameTest on the integrated server and reads the pass/fail chat lines. */
+    private static void gametest(Minecraft mc) {
+        if (wait == 0) {
+            messages.clear();
+            var server = mc.getSingleplayerServer();
+            server.execute(() -> {
+                ServerPlayer sp = server.getPlayerList().getPlayers().get(0);
+                sp.setGameMode(GameType.CREATIVE);
+                LOG.info("MANASMOKE GAMETEST running: test runall");
+                server.getCommands().performPrefixedCommand(sp.createCommandSourceStack().withPermission(4), "test runall");
+            });
+        }
+        wait++;
+        long passed = messages.stream().filter(m -> m.contains(" passed!")).count();
+        long failed = messages.stream().filter(m -> m.contains(" failed!")).count();
+        if (passed + failed >= GAMETESTS || wait > 2400) {
+            for (String m : messages) if (m.contains(" passed!") || m.contains(" failed!")) LOG.info("MANASMOKE GAMETEST line: {}", m);
+            if (passed == GAMETESTS && failed == 0) pass("gametests " + passed + "/" + GAMETESTS + " passed");
+            else fail("gametests passed " + passed + " failed " + failed + " of " + GAMETESTS);
+            phase = Phase.JOIN;
+            finishUp();
+        }
     }
 
     private static void finishUp() {
@@ -318,14 +463,14 @@ public final class ProspectorSmoke {
     }
 
     private static ItemStack tablet(int mana) {
-        Item tablet = ForgeRegistries.ITEMS.getValue(new ResourceLocation("botania", "mana_tablet"));
+        Item tablet = BuiltInRegistries.ITEM.get(ResourceLocation.fromNamespaceAndPath("botania", "mana_tablet"));
         ItemStack stack = new ItemStack(tablet);
         if (mana > 0) manaOf(stack).addMana(mana);
         return stack;
     }
 
     private static ManaItem manaOf(ItemStack stack) {
-        return stack.getCapability(BotaniaForgeCapabilities.MANA_ITEM).orElseThrow(IllegalStateException::new);
+        return java.util.Objects.requireNonNull(ManaItem.LOOKUP.find(stack), "Not a mana item");
     }
 
     private static void prep(Minecraft mc) {
@@ -334,13 +479,15 @@ public final class ProspectorSmoke {
         serverDone = false;
         phase = Phase.EQUIP;
         wait = 0;
+        sinceOpen = 0;
         server.execute(() -> {
             ServerPlayer sp = server.getPlayerList().getPlayers().get(0);
             sp.setGameMode(c.creative() ? GameType.CREATIVE : GameType.SURVIVAL);
             sp.getInventory().clearContent();
-            Item item = ForgeRegistries.ITEMS.getValue(ManaProspector.id(c.item()));
+            if (c.extra() == Extra.FORCE_FLUIDS) forceFluids(server, sp);
+            Item item = BuiltInRegistries.ITEM.get(ManaProspector.id(c.item()));
             ItemStack stack = new ItemStack(item);
-            if (c.mode() != 0) stack.getOrCreateTag().putInt("Mode", c.mode());
+            if (c.mode() != 0) stack.set(ManaProspector.MODE, c.mode());
             sp.getInventory().setItem(0, stack);
             sp.getInventory().selected = 0;
             int before = 0;
@@ -414,7 +561,10 @@ public final class ProspectorSmoke {
             else if (entryCells(screen) == 0 && items.isEmpty()) {
                 // the map drew but holds no entries; report it, only the ore cases must have some
                 if (c.name().contains("ore")) fail(c.name() + " map has no ore entries");
+                else if (c.extra() == Extra.FORCE_FLUIDS) fail(c.name() + " map has no entries for the forced fluid veins");
                 else LOG.info("MANASMOKE [{}] map drew with no entries in range (a bedrock fluid vein may simply be absent here)", c.name());
+            } else if (c.extra() == Extra.FORCE_FLUIDS && items.size() < FORCED.size()) {
+                fail(c.name() + " expected " + FORCED.size() + " forced fluids listed, got " + items);
             } else pass(c.name() + " map rendered with entries");
         } catch (ReflectiveOperationException e) {
             fail(c.name() + " cannot inspect the map " + e);
@@ -458,19 +608,19 @@ public final class ProspectorSmoke {
         Map<String, String> keys = new LinkedHashMap<>();
         List<String> raw = new ArrayList<>();
         int itemCount = 0;
-        for (var e : ForgeRegistries.ITEMS.getEntries()) {
+        for (var e : BuiltInRegistries.ITEM.entrySet()) {
             if (!e.getKey().location().getNamespace().equals(ManaProspector.MOD_ID)) continue;
             Item item = e.getValue();
             ItemStack stack = new ItemStack(item);
             itemCount++;
-            List<Component> lines = stack.getTooltipLines(mc.player, TooltipFlag.Default.NORMAL);
+            List<Component> lines = stack.getTooltipLines(Item.TooltipContext.of(mc.level), mc.player, TooltipFlag.NORMAL);
             for (Component line : lines) {
                 collectKeys(line, keys);
                 if (looksRaw(line.getString())) raw.add(line.getString());
             }
             LOG.info("MANASMOKE LANG {} tooltip: {}", item.getDescriptionId(), lines.stream().map(Component::getString).toList());
         }
-        long blocks = ForgeRegistries.BLOCKS.getKeys().stream().filter(k -> k.getNamespace().equals(ManaProspector.MOD_ID)).count();
+        long blocks = BuiltInRegistries.BLOCK.keySet().stream().filter(k -> k.getNamespace().equals(ManaProspector.MOD_ID)).count();
         collectKeys(Component.translatable("message.manaprospector.not_enough_mana", 2000), keys);
         for (String k : GUI_KEYS) collectKeys(Component.translatable(k), keys);
         List<String> missing = new ArrayList<>();
