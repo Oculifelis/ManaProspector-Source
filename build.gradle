@@ -1,86 +1,166 @@
-plugins {
-    id 'eclipse'
-    id 'idea'
-    id 'net.minecraftforge.gradle' version '6.0.54'
+buildscript {
+    repositories {
+        maven { url = 'https://maven.minecraftforge.net' }
+        mavenCentral()
+    }
+    dependencies { classpath 'net.minecraftforge.gradle:ForgeGradle:5.1.77' }
 }
-group = 'dev.oculifelis.manaprospector'
-version = "${mod_version}+1.20.1-forge"
-base.archivesName = 'manaprospector'
-java.toolchain.languageVersion = JavaLanguageVersion.of(17)
+apply plugin: 'net.minecraftforge.gradle'
+apply plugin: 'java'
 
+group = 'dev.oculifelis.manaprospector'
+version = '0.2.0'
+archivesBaseName = 'manaprospector-gtceu-1.12.2'
+java.toolchain.languageVersion = JavaLanguageVersion.of(8)
+
+sourceSets.main {
+    java.setSrcDirs(['legacy/1.12.2/src/main/java'])
+    resources.setSrcDirs(['legacy/1.12.2/src/main/resources'])
+}
+// FML 1.12 reads recipes and lang from the mod's own source folder, so dev runs need resources beside the classes.
+sourceSets.main.output.resourcesDir = sourceSets.main.java.classesDirectory.get().asFile
 sourceSets {
-    gametest {
-        compileClasspath += sourceSets.main.output
-        runtimeClasspath += sourceSets.main.output
+    sideFix {
+        java.srcDir 'legacy/1.12.2/src/sidefix/java'
     }
-    // Dev-only client smoke (map screen). Only the client run loads it; it is never part of the jar.
-    smoke {
-        compileClasspath += sourceSets.main.output
-        runtimeClasspath += sourceSets.main.output
+    portCheck {
+        java.srcDir 'legacy/1.12.2/src/check/java'
+        compileClasspath += sourceSets.main.output + configurations.compileClasspath
+        runtimeClasspath += sourceSets.main.output + configurations.runtimeClasspath
+    }
+    // Hidden client playtest: the mod's script plus the shared kit from _toolkit/hiddentest-legacy (-PhiddentestKit=<dir>).
+    clientCheck {
+        java.srcDir 'legacy/1.12.2/src/clientcheck/java'
+        if (project.hasProperty('hiddentestKit')) java.srcDir new File(project.property('hiddentestKit').toString(), 'src-1.12.2')
+        compileClasspath += sourceSets.main.output + configurations.compileClasspath
+        runtimeClasspath += sourceSets.main.output + configurations.runtimeClasspath
     }
 }
-configurations {
-    gametestImplementation.extendsFrom implementation
-    gametestRuntimeOnly.extendsFrom runtimeOnly
-    smokeImplementation.extendsFrom implementation
-    smokeRuntimeOnly.extendsFrom runtimeOnly
+
+repositories {
+    mavenCentral()
+    maven { url = 'https://cursemaven.com'; content { includeGroup 'curse.maven' } }
+    ivy {
+        name = 'GregTechReleases'
+        url = 'https://github.com/GregTechCEu/GregTech/releases/download'
+        patternLayout { artifact 'v2.8.10/[artifact]-[revision].[ext]' }
+        metadataSources { artifact() }
+        content { includeGroup 'gregtech.release' }
+    }
 }
+def smoke = file('build/legacy-smoke')
 minecraft {
-    mappings channel: 'official', version: '1.20.1'
-    copyIdeResources = true
+    mappings channel: 'stable', version: '39-1.12'
+    // Dependencies' own access transformers; FG5 does not apply a dependency's AT in dev.
+    accessTransformers = files('legacy/1.12.2/dev/gregtech_at.cfg', 'legacy/1.12.2/dev/client_deps_at.cfg')
     runs {
-        configureEach {
-            property 'forge.logging.console.level', 'info'
-            property 'mixin.env.remapRefMap', 'true'
-            property 'mixin.env.refMapRemappingFile', "${projectDir}/build/createSrgToMcp/output.srg"
-            jvmArgs '-Xmx4G', '-XX:ActiveProcessorCount=4', '-Djava.awt.headless=true'
-            mods { manaprospector { source sourceSets.main } }
+        server {
+            workingDirectory smoke
+            arg 'nogui'
+            property 'java.awt.headless', 'true'
+            // Forge 1.12's JLine console resets the shared Windows console on exit, which ends the Gradle daemon too.
+            property 'terminal.jline', 'false'
+            property 'terminal.ansi', 'false'
+            // Coremods on the dev classpath only load when named.
+            property 'fml.coreMods.load', 'gregtech.asm.GregTechLoadingPlugin'
+            // CodeChickenLib reads the ForgeGradle 2 mapping properties; point them at FG5's own extracted files.
+            property 'net.minecraftforge.gradle.GradleStart.csvDir', file('build/extractMappings').absolutePath
+            property 'net.minecraftforge.gradle.GradleStart.srg.notch-srg', file('build/extractSrg/output.srg').absolutePath
+            mods {
+                manaprospector { source sourceSets.main }
+                manaprospectorchecks { source sourceSets.portCheck }
+            }
         }
         client {
-            workingDirectory project.file('run-client-check')
-            mods { manaprospector_smoke { source sourceSets.smoke } }
-        }
-        gameTestServer {
-            workingDirectory project.file('run-gametest')
-            property 'forge.enabledGameTestNamespaces', 'manaprospector_test'
-            mods { manaprospector_test { source sourceSets.gametest } }
+            workingDirectory file('run-client-check')
+            property 'terminal.jline', 'false'
+            property 'terminal.ansi', 'false'
+            property 'fml.coreMods.load', 'gregtech.asm.GregTechLoadingPlugin,team.chisel.ctm.client.asm.CTMCorePlugin'
+            property 'net.minecraftforge.gradle.GradleStart.csvDir', file('build/extractMappings').absolutePath
+            property 'net.minecraftforge.gradle.GradleStart.srg.notch-srg', file('build/extractSrg/output.srg').absolutePath
+            mods {
+                manaprospector { source sourceSets.main }
+            }
         }
     }
 }
-repositories {
-    flatDir { dirs 'libs', 'libs/kubejs' }
-}
+
 dependencies {
-    minecraft 'net.minecraftforge:forge:1.20.1-47.4.28'
-    implementation fg.deobf('local:gtceu:1.20.1-7.5.3')
-    implementation fg.deobf('local:ldlib-forge:1.20.1-1.0.52')
-    implementation fg.deobf('local:configuration-forge:1.20.1-3.1.0')
-    implementation fg.deobf('local:Botania:1.20.1-451-FORGE')
-    runtimeOnly fg.deobf('local:Patchouli:1.20.1-84.1-FORGE')
-    runtimeOnly fg.deobf('local:curios-forge:5.14.1-1.20.1')
-    // -PwithKubeJS: KubeJS 6 for the one KubeJS check (jars in the gitignored libs/kubejs)
-    if (project.hasProperty('withKubeJS')) {
-        runtimeOnly fg.deobf('local:architectury:9.2.14-forge')
-        runtimeOnly fg.deobf('local:rhino-forge:2001.2.3-build.10')
-        runtimeOnly fg.deobf('local:kubejs-forge:2001.6.5-build.26')
-    }
-}
-// -PwithKubeJS: the GameTest run gets the script that kubejsScriptApplied checks; without it the script is removed.
-tasks.matching { it.name == 'runGameTestServer' }.configureEach {
-    doFirst {
-        def dir = project.file('run-gametest')
-        if (project.hasProperty('withKubeJS')) {
-            project.copy { from 'src/gametest/kubejs'; into new File(dir, 'kubejs') }
-        } else {
-            project.delete(new File(dir, 'kubejs/server_scripts/mptest.js'))
-        }
-    }
+    minecraft 'net.minecraftforge:forge:1.12.2-14.23.5.2860'
+    implementation fg.deobf('gregtech.release:gregtech:1.12.2-2.8.10-beta')
+    implementation fg.deobf('curse.maven:botania-225643:3330934')
+    implementation fg.deobf('curse.maven:baubles-227083:2518667')
+    implementation fg.deobf('curse.maven:codechicken-lib-242818:2779848')
+    runtimeOnly fg.deobf('curse.maven:ctm-267602:2915363')
+    compileOnly fg.deobf('curse.maven:thaumcraft-223628:2629023')
 }
 tasks.withType(JavaCompile).configureEach { options.encoding = 'UTF-8' }
-tasks.named('jar', Jar).configure {
-    from([file('LICENSE'), file('NOTICE.md')]) { into 'META-INF' }
-    manifest {
-        attributes(['Implementation-Vendor': 'Oculifelis', 'Implementation-Version': project.version.toString()])
+tasks.withType(JavaExec).configureEach {
+    javaLauncher.set(javaToolchains.launcherFor { languageVersion = JavaLanguageVersion.of(8) })
+}
+// The 1.12 server's own exit takes the Gradle daemon down with it on Windows, so the check starts the configured
+// server itself, waits for a receipt and then stops that one process.
+tasks.register('checkLegacyBoot') {
+    def runServer = tasks.named('runServer', JavaExec)
+    dependsOn 'build', 'portCheckClasses', 'sideFixClasses'
+    dependsOn { runServer.get().taskDependencies }
+    doLast {
+        def rs = runServer.get()
+        smoke.mkdirs()
+        new File(smoke, 'eula.txt').text = 'eula=true\n'
+        new File(smoke, 'server.properties').text = 'server-ip=127.0.0.1\nserver-port=0\nonline-mode=false\nlevel-type=FLAT\ngenerate-structures=false\nmax-tick-time=0\n'
+        def passed = new File(smoke, 'prospector.passed'), failed = new File(smoke, 'prospector.failed')
+        passed.delete(); failed.delete()
+        // Forge's own two-value Side enum ahead of the merged one (see legacy/1.12.2/src/sidefix).
+        def cp = sourceSets.sideFix.output + rs.classpath + sourceSets.portCheck.output
+        def java8 = javaToolchains.launcherFor { languageVersion = JavaLanguageVersion.of(8) }.get().executablePath.asFile.absolutePath
+        def cmd = [java8] + rs.allJvmArgs + ['-cp', cp.asPath, rs.mainClass.get()] + rs.args
+        // FML 1.12 also finds the built jar on the classpath and stops on a duplicate mod id: park it for the run.
+        def held = file('build/libs-held'); held.mkdirs()
+        fileTree('build/libs') { include '*.jar' }.each { java.nio.file.Files.move(it.toPath(), new File(held, it.name).toPath(), java.nio.file.StandardCopyOption.REPLACE_EXISTING) }
+        def pb = new ProcessBuilder(cmd).directory(smoke).redirectErrorStream(true).redirectOutput(new File(smoke, 'server-run.log'))
+        pb.environment().putAll(rs.environment.collectEntries { k, v -> [k, String.valueOf(v)] })
+        def server = pb.start()
+        try {
+            server.getOutputStream().close()
+            long end = System.currentTimeMillis() + 600_000L
+            while (System.currentTimeMillis() < end && server.isAlive() && !passed.isFile() && !failed.isFile()) Thread.sleep(1000)
+            Thread.sleep(500)
+        } finally {
+            server.destroyForcibly(); server.waitFor()
+            fileTree('build/libs-held') { include '*.jar' }.each { java.nio.file.Files.move(it.toPath(), new File(file('build/libs'), it.name).toPath(), java.nio.file.StandardCopyOption.REPLACE_EXISTING) }
+        }
+        if (failed.isFile()) throw new GradleException('Prospector check failed: ' + failed.text.trim())
+        if (!passed.isFile()) throw new GradleException('Missing dedicated prospector check receipt; see build/legacy-smoke/server-run.log')
     }
+}
+// Writes the hidden client's command line for the kit's runner; it never starts the client itself.
+tasks.register('writeClientLaunch') {
+    def runClient = tasks.named('runClient', JavaExec)
+    dependsOn 'classes', 'clientCheckClasses', 'sideFixClasses'
+    dependsOn { runClient.get().taskDependencies }
+    doLast {
+        if (!project.hasProperty('hiddentestKit')) throw new GradleException('Pass -PhiddentestKit=<_toolkit/hiddentest-legacy>')
+        def rc = runClient.get()
+        // The built jar is parked for the run (duplicate mod id), so the mod comes from its compiled classes.
+        def cp = sourceSets.sideFix.output + sourceSets.main.output + rc.classpath + sourceSets.clientCheck.output
+        def java8 = javaToolchains.launcherFor { languageVersion = JavaLanguageVersion.of(8) }.get().executablePath.asFile.absolutePath
+        def jvm = rc.allJvmArgs.collect { it.startsWith('-Dfml.coreMods.load=') ? it + ',hiddentest.HiddenTestPlugin' : it }
+        jvm += ['-Dhiddentest.script=dev.oculifelis.manaprospector.ProspectorClientScript', '-Dhiddentest.limit=' + (project.findProperty('hiddentestLimit') ?: '600')]
+        def env = rc.environment.findAll { k, v -> System.getenv(k) != String.valueOf(v) }.collectEntries { k, v -> [k, String.valueOf(v)] }
+        def out = file('build/hiddentest/launch.json')
+        out.parentFile.mkdirs()
+        out.text = groovy.json.JsonOutput.prettyPrint(groovy.json.JsonOutput.toJson([
+            argv: [java8] + jvm + ['-cp', cp.asPath, rc.mainClass.get()] + rc.args,
+            cwd: file('run-client-check').absolutePath, env: env, park: [file('build/libs').absolutePath]]))
+        println 'hidden client launch written to ' + out
+    }
+}
+jar {
+    from('LICENSE', 'NOTICE.md')
+    from('licenses') { into 'licenses' }
+    manifest.attributes('Implementation-Version': project.version, 'Source-Revision': providers.exec {
+        commandLine 'git', 'rev-parse', 'HEAD'
+    }.standardOutput.asText.get().trim())
     finalizedBy 'reobfJar'
 }

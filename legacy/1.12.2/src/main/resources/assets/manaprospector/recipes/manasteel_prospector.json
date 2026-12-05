@@ -1,0 +1,36 @@
+{
+  "type": "forge:ore_shaped",
+  "pattern": [
+    "EPS",
+    "MCM",
+    "MGM"
+  ],
+  "key": {
+    "E": {
+      "item": "gregtech:meta_item_1",
+      "data": 217
+    },
+    "P": {
+      "type": "forge:ore_dict",
+      "ore": "manaPearl"
+    },
+    "S": {
+      "item": "gregtech:meta_item_1",
+      "data": 232
+    },
+    "M": {
+      "type": "forge:ore_dict",
+      "ore": "ingotManasteel"
+    },
+    "C": {
+      "type": "forge:ore_dict",
+      "ore": "circuitLv"
+    },
+    "G": {
+      "item": "minecraft:glass_pane"
+    }
+  },
+  "result": {
+    "item": "manaprospector:manasteel_prospector"
+  }
+}

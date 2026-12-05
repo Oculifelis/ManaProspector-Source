@@ -1,0 +1,36 @@
+{
+  "type": "forge:ore_shaped",
+  "pattern": [
+    "EDS",
+    "TCT",
+    "TPT"
+  ],
+  "key": {
+    "E": {
+      "item": "gregtech:meta_item_1",
+      "data": 219
+    },
+    "D": {
+      "type": "forge:ore_dict",
+      "ore": "manaDiamond"
+    },
+    "S": {
+      "item": "gregtech:meta_item_1",
+      "data": 234
+    },
+    "T": {
+      "type": "forge:ore_dict",
+      "ore": "ingotTerrasteel"
+    },
+    "C": {
+      "type": "forge:ore_dict",
+      "ore": "circuitHv"
+    },
+    "P": {
+      "item": "manaprospector:manasteel_prospector"
+    }
+  },
+  "result": {
+    "item": "manaprospector:terrasteel_prospector"
+  }
+}

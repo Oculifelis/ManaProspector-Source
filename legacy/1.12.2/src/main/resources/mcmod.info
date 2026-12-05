@@ -1,0 +1,17 @@
+[
+  {
+    "modid": "manaprospector",
+    "name": "Mana Prospector",
+    "description": "Mana-powered ore and underground fluid maps for GregTech CEu.",
+    "version": "0.2.0",
+    "mcversion": "1.12.2",
+    "authorList": [
+      "Oculifelis"
+    ],
+    "url": "https://www.curseforge.com/minecraft/mc-mods/mana-prospector",
+    "dependencies": [
+      "gregtech",
+      "botania"
+    ]
+  }
+]
