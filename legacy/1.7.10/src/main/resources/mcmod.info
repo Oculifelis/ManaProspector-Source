@@ -1,0 +1,16 @@
+[
+  {
+    "modid": "manaprospector",
+    "name": "Mana Prospector",
+    "description": "Botania-powered ore and underground fluid surveys for GregTech 5 Unofficial.",
+    "version": "0.2.0",
+    "mcversion": "1.7.10",
+    "authorList": [
+      "Oculifelis"
+    ],
+    "dependencies": [
+      "gregtech",
+      "Botania"
+    ]
+  }
+]

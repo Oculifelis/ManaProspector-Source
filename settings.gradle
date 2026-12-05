@@ -1,7 +1,8 @@
 pluginManagement {
     repositories {
+        maven { url = 'https://nexus.gtnewhorizons.com/repository/public/' }
         gradlePluginPortal()
-        maven { url = 'https://maven.minecraftforge.net/' }
+        mavenCentral()
     }
 }
-rootProject.name = 'ManaProspector'
+rootProject.name = 'ManaProspector-GT5u'

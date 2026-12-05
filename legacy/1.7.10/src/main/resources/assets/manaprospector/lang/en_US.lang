@@ -1,0 +1,15 @@
+item.manaprospector.manasteel_prospector.name=Manasteel Prospector
+item.manaprospector.terrasteel_prospector.name=Terrasteel Prospector
+manaprospector.ore=Ore prospecting
+manaprospector.fluid=Underground fluid prospecting
+manaprospector.no_mana=There is not enough mana to scan.
+manaprospector.tooltip=%1$d × %1$d chunks, %2$d mana per scan
+manaprospector.switch=Sneak and use to change mode.
+manaprospector.all=All materials
+manaprospector.light=Light map
+manaprospector.dark=Dark map
+manaprospector.progress=%1$d / %2$d chunks
+manaprospector.chunk=Chunk %1$d, %2$d
+manaprospector.pending=Waiting for survey
+manaprospector.unloaded=Chunk is unloaded
+manaprospector.empty=Nothing found

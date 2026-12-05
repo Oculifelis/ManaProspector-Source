@@ -2,9 +2,9 @@
 
 Mana Prospector is by Oculifelis.
 
-GTCEu Modern by the GregTechCEu team (LGPL-3.0) supplies the prospecting map screen, the
-scanning modes and the item component system through the installed dependency:
-https://github.com/GregTechCEu/GregTech-Modern
+GregTech 5 Unofficial by the GT New Horizons contributors supplies ore and underground-fluid data through the installed dependency. VisualProspecting by SinThoras and contributors supplies the optional map overlay integration.
+https://github.com/GTNewHorizons/GT5-Unofficial
+https://github.com/GTNewHorizons/VisualProspecting
 
 The two prospector textures are recolours of GTCEu Modern's 1.4.6 portable scanner texture
 (LGPL-3.0). They stay under LGPL-3.0; a copy of the original is in `tools/donor/`, and
